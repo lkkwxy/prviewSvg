@@ -46,11 +46,7 @@ function parseArgs(argv) {
 }
 
 const { target, port } = parseArgs(process.argv);
-if (!target) {
-  console.error('用法: node server.js <目标项目路径> [--port 5179]');
-  process.exit(1);
-}
-const ROOT = path.resolve(target);
+const ROOT = path.resolve(target || process.cwd());
 if (!fs.existsSync(ROOT) || !fs.statSync(ROOT).isDirectory()) {
   console.error(`路径不存在或不是目录: ${ROOT}`);
   process.exit(1);
@@ -184,8 +180,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, () => {
+const MAX_PORT_TRIES = 50;
+
+server.on('listening', () => {
+  const p = server.address().port;
   console.log(`\n  图片预览服务已启动`);
   console.log(`  目标目录: ${ROOT}`);
-  console.log(`  访问:     http://localhost:${port}\n`);
+  console.log(`  访问:     http://localhost:${p}\n`);
 });
+
+function listen(p, triesLeft) {
+  server.once('error', (err) => {
+    if (err.code === 'EADDRINUSE' && triesLeft > 0) {
+      console.warn(`  端口 ${p} 被占用，尝试 ${p + 1} ...`);
+      listen(p + 1, triesLeft - 1);
+    } else {
+      console.error(`  启动失败: ${err.message}`);
+      process.exit(1);
+    }
+  });
+  server.listen(p);
+}
+
+listen(port, MAX_PORT_TRIES);

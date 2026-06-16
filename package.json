@@ -1,9 +1,9 @@
 {
-  "name": "prview-svg",
+  "name": "image-preview",
   "version": "1.0.0",
   "description": "本地图片预览服务：递归列出目标项目中未被 git 忽略的图片，网页预览 + 点击复制相对路径",
   "bin": {
-    "prview-svg": "server.js"
+    "image-preview": "server.js"
   },
   "scripts": {
     "start": "node server.js <目标项目路径>"
