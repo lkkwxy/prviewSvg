@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>图片预览</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #272c36;
+    --text: #e6e8ec;
+    --muted: #8b929f;
+    --accent: #4c8dff;
+    --ok: #3ecf8e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 -apple-system, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    align-items: center;
+  }
+  header .title { font-weight: 600; font-size: 15px; }
+  header .root { color: var(--muted); font-size: 12px; word-break: break-all; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .chip {
+    border: 1px solid var(--border);
+    background: #1d2129;
+    color: var(--text);
+    border-radius: 999px;
+    padding: 4px 12px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 12px;
+    transition: all .12s;
+  }
+  .chip.active { border-color: var(--accent); background: rgba(76,141,255,.15); color: #cfe0ff; }
+  .chip .n { color: var(--muted); margin-left: 4px; }
+  input[type="search"] {
+    background: #1d2129;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 6px 10px;
+    width: 220px;
+    outline: none;
+  }
+  input[type="search"]:focus { border-color: var(--accent); }
+  .spacer { flex: 1; }
+  .meta { color: var(--muted); font-size: 12px; }
+
+  main { padding: 18px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    transition: border-color .12s, transform .08s;
+  }
+  .card:hover { border-color: var(--accent); }
+  .card:active { transform: scale(.985); }
+  .thumb {
+    height: 130px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+      linear-gradient(45deg, #20242c 25%, transparent 25%),
+      linear-gradient(-45deg, #20242c 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #20242c 75%),
+      linear-gradient(-45deg, transparent 75%, #20242c 75%);
+    background-size: 18px 18px;
+    background-position: 0 0, 0 9px, 9px -9px, -9px 0px;
+    padding: 10px;
+  }
+  .thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .info { padding: 8px 10px; border-top: 1px solid var(--border); }
+  .info .name { font-size: 12px; word-break: break-all; line-height: 1.35; }
+  .info .sub { color: var(--muted); font-size: 11px; margin-top: 3px; display: flex; justify-content: space-between; gap: 6px; }
+  .tag { text-transform: uppercase; }
+  .empty { color: var(--muted); text-align: center; padding: 60px 0; }
+
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--ok);
+    color: #06281b;
+    font-weight: 600;
+    padding: 10px 18px;
+    border-radius: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all .2s;
+    max-width: 80vw;
+    word-break: break-all;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="title">🖼 图片预览 <span class="meta" id="count"></span></div>
+    <div class="root" id="root"></div>
+  </div>
+  <div class="spacer"></div>
+  <input type="search" id="search" placeholder="搜索路径 / 文件名…" />
+  <div class="filters" id="filters"></div>
+</header>
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden>没有匹配的图片</div>
+</main>
+<div id="toast"></div>
+
+<script>
+let ALL = [];
+const active = new Set();   // 选中的格式（空集合 = 全部）
+let keyword = '';
+
+const $ = (s) => document.querySelector(s);
+
+async function load() {
+  const res = await fetch('/api/images');
+  const data = await res.json();
+  ALL = data.images;
+  $('#root').textContent = data.root + (data.viaGit ? '  （遵循 .gitignore）' : '  （遍历目录）');
+  buildFilters();
+  render();
+}
+
+function buildFilters() {
+  const counts = {};
+  for (const img of ALL) counts[img.ext] = (counts[img.ext] || 0) + 1;
+  const exts = Object.keys(counts).sort();
+  const box = $('#filters');
+  box.innerHTML = '';
+  for (const ext of exts) {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    chip.dataset.ext = ext;
+    chip.innerHTML = `${ext.toUpperCase()}<span class="n">${counts[ext]}</span>`;
+    chip.onclick = () => {
+      if (active.has(ext)) active.delete(ext);
+      else active.add(ext);
+      chip.classList.toggle('active');
+      render();
+    };
+    box.appendChild(chip);
+  }
+}
+
+function visible() {
+  return ALL.filter((img) => {
+    if (active.size && !active.has(img.ext)) return false;
+    if (keyword && !img.path.toLowerCase().includes(keyword)) return false;
+    return true;
+  });
+}
+
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function render() {
+  const list = visible();
+  $('#count').textContent = `共 ${list.length} / ${ALL.length}`;
+  const grid = $('#grid');
+  grid.innerHTML = '';
+  $('#empty').hidden = list.length > 0;
+  const frag = document.createDocumentFragment();
+  for (const img of list) {
+    const name = img.path.split('/').pop();
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.title = '点击复制相对路径: ' + img.path;
+    card.innerHTML = `
+      <div class="thumb"><img loading="lazy" src="/file/${encodePath(img.path)}" alt=""></div>
+      <div class="info">
+        <div class="name">${escapeHtml(name)}</div>
+        <div class="sub"><span class="tag">${img.ext}</span><span>${fmtSize(img.size)}</span></div>
+      </div>`;
+    card.onclick = () => copyPath(img.path);
+    frag.appendChild(card);
+  }
+  grid.appendChild(frag);
+}
+
+function encodePath(p) {
+  return p.split('/').map(encodeURIComponent).join('/');
+}
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function copyPath(p) {
+  try {
+    await navigator.clipboard.writeText(p);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = p;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  toast('已复制: ' + p);
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+$('#search').addEventListener('input', (e) => {
+  keyword = e.target.value.trim().toLowerCase();
+  render();
+});
+
+load();
+</script>
+</body>
+</html>

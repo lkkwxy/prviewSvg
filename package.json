@@ -1,0 +1,13 @@
+{
+  "name": "prview-svg",
+  "version": "1.0.0",
+  "description": "本地图片预览服务：递归列出目标项目中未被 git 忽略的图片，网页预览 + 点击复制相对路径",
+  "bin": {
+    "prview-svg": "server.js"
+  },
+  "scripts": {
+    "start": "node server.js ",
+    "ty-start": "node server.js /Users/likun/job/apps/tuanyou/czbReactNativeHm --port 5180"
+  },
+  "license": "MIT"
+}
